@@ -1,0 +1,36 @@
+# Mantém o projeto Supabase (plano grátis) ativo.
+# O Supabase pausa projetos grátis depois de ~7 dias sem uso: este ping consulta o banco a cada 3 dias.
+name: Ping Supabase
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'   # a cada 3 dias, 06:17 UTC
+  workflow_dispatch:          # permite rodar à mão na aba Actions
+
+permissions:
+  contents: read
+  actions: write              # para reativar o próprio workflow (GitHub desliga crons após 60 dias sem commits)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Consultar o banco
+        run: |
+          URL=$(grep -oP "supabaseUrl:\s*'\K[^']+" config.js)
+          KEY=$(grep -oP "supabaseKey:\s*'\K[^']+" config.js)
+          status=$(curl -sS -o resposta.txt -w '%{http_code}' \
+            "$URL/rest/v1/profiles?select=id&limit=1" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+          echo "HTTP $status"; cat resposta.txt; echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Supabase respondeu $status. O projeto pode estar pausado: reative em supabase.com/dashboard."
+            exit 1
+          fi
+
+      - name: Manter o agendamento vivo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-ping.yml/enable"
